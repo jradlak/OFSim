@@ -1,6 +1,6 @@
 # Project status and development roadmap
 
-Updated: 2026-11-19.
+Updated: 2026-11-21.
 
 Status definitions:
 
@@ -70,12 +70,13 @@ Completed:
 
 **Status:** Partially complete. [PhysicsSolver](../src/physics/PhysicsSolver.cpp) uses constant
 radial gravity and fuel consumption without a time factor. Altitude is calculated
-outside the integration loop, and prediction uses different geometry.
-Simulation altitude subtracts twice the supplied body size, while prediction subtracts
-it once. Prediction currently models gravity-only coasting.
+outside the integration loop. Prediction currently models gravity-only coasting.
 
 Completed:
 
+- [x] Unified the Earth radius at 6371 km across rendering, launch-site placement, flight
+  altitude and trajectory prediction. Verified the rocket on the platform at startup and
+  after Stop/reset in the GUI, with a reported launch altitude of 0.05 km.
 - [x] Initialized the engine as off on construction and reset, with consistent thrust
   magnitude, direction-vector magnitude and rocket telemetry.
 - [x] Initialized the displacement baseline and cleared displacement when resetting or
@@ -95,13 +96,13 @@ Completed:
 
 Remaining:
 
-- [ ] Establish consistent units, planet radius and gravitational parameters.
+- [ ] Define consistent units for forces and mass, and specify the gravitational parameter.
 - [ ] Implement inverse-square gravity and time-dependent fuel consumption.
 - [ ] Define physical limits for finite thrust and rotation commands, preserve the dry
   mass when fuel is exhausted and handle non-finite solver results. Finite input alone
   does not prevent negative mass or infinite velocity at extreme thrust values.
 - [ ] Recalculate altitude and check ground contact during each physics step.
-- [ ] Use consistent geometry and gravity in simulation and prediction; define
+- [ ] Use the same gravity model in simulation and prediction and define
   whether prediction represents coasting or powered flight.
 - [ ] Review integration accuracy and atmospheric drag.
 
@@ -160,6 +161,8 @@ precomputed instruction-start validation and code/data separation are not implem
 
 Completed:
 
+- [x] Added reference checks for altitude at the surface and at 100 km, finite drag at
+  zero altitude, and prediction stopping at the flight surface.
 - [x] Added [regression tests](../tests/ProgramRunnerTests.cpp) for immediate and repeated
   stopping, worker cleanup, execution errors, VM memory preservation and Python reruns.
 - [x] Added [communication tests](../tests/EventProcessorTests.cpp) for deferred and ordered
@@ -268,8 +271,9 @@ The minimal Linux stage of item 1 is implemented and verified. Review that scope
 before deciding whether to extend process isolation to other supported platforms;
 item 1 remains partially complete until that work is verified.
 
-Continue with the broader physics work in item 3, adding item 5 tests with each
-change. Item 6 can proceed as separate maintenance work.
+Continue item 3 by checking ground contact during each physics step, then verify
+inverse-square gravity against orbital reference cases from item 5. Item 6 can proceed
+as separate maintenance work.
 
 Keep item 7 as later architecture work, with its exact stage still to be decided.
 Extract responsibilities incrementally when required by the higher-priority fixes.

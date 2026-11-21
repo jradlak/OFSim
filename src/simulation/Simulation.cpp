@@ -43,7 +43,7 @@ void Simulation::physicsRocketInitialOrientation()
 {
     RocketPhysicalProperties& rocketProperties = rocket->properties();
     physics = std::make_unique<ofsim_math_and_physics::PhysicsSolver>(
-        rocketProperties, CelestialBodyType::planet, SolarSystemConstants::earthSize,
+        rocketProperties, CelestialBodyType::planet, SolarSystemConstants::earthRadiusKm,
         MS_PER_UPDATE);
     physics->establishInitialOrientation(rocketInitialPosition(theta, phi), theta, phi);
 }

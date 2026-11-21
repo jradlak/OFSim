@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/rotate_vector.hpp>
 #include <glm/gtx/vector_angle.hpp>
@@ -18,7 +20,7 @@ constexpr u32 MAX_PREDICTION_TIME = 8000;
 constexpr f64 ATM_ALTITUDE_FACTOR = 0.001; // altitude factor for atmosphere gradient calculation
 constexpr f64 ATM_TRESHOLD = 4.0;          // altitude above which atmosphere is much less dense
 constexpr f64 MIN_ATM_DRAG_FORCE = 0.0001;
-constexpr f64 MIN_ALTITUDE = 0.5;
+constexpr f64 MIN_DRAG_ALTITUDE_KM = 0.05;
 
 // constats below are used to calculate atmosphere drag force:
 constexpr f64 V_ATM_FACTOR = 1.1;
@@ -27,10 +29,10 @@ constexpr f64 ALT_ATM_FACTOR = 1.2;
 // the class and the method descriptions are in the header file
 
 PhysicsSolver::PhysicsSolver(RocketPhysicalProperties& _rocketProperties,
-                             CelestialBodyType _celestialBodyType, f64 _celestialBodySize,
+                             CelestialBodyType _celestialBodyType, f64 _celestialBodyRadius,
                              i32 _MS_PER_UPDATE)
     : rocketProperties(_rocketProperties), celestialBodyType(_celestialBodyType),
-      celestialBodySize(_celestialBodySize), ms_per_update(_MS_PER_UPDATE), thrustMagnitude(0.0)
+      celestialBodyRadius(_celestialBodyRadius), ms_per_update(_MS_PER_UPDATE), thrustMagnitude(0.0)
 {
     reset();
 }
@@ -38,7 +40,7 @@ PhysicsSolver::PhysicsSolver(RocketPhysicalProperties& _rocketProperties,
 void PhysicsSolver::establishInitialOrientation(dvec3 rocketInitialPosition, const f64 _theta,
                                                 const f64 _phi)
 {
-    thrustDirection = normalize(rocketInitialPosition - celestialBodyCenter(celestialBodySize));
+    thrustDirection = normalize(rocketInitialPosition - SolarSystemConstants::earthPos);
 
     thrustVector = thrustDirection * thrustMagnitude;
     rocketProperties.rotation = dvec3(_theta, 0, _phi);
@@ -48,8 +50,8 @@ void PhysicsSolver::establishInitialOrientation(dvec3 rocketInitialPosition, con
 
 u64 PhysicsSolver::calculateForces(u64 timeInterval)
 {
-    altitude = calculateAltitude();
-    if (altitude >= min_altitude)
+    altitude = celestialBodyType == planet ? calculateAltitude(rocketProperties.position) : 0.0;
+    if (altitude >= 0.0)
     {
         while (timeInterval > ms_per_update)
         {
@@ -90,7 +92,7 @@ void PhysicsSolver::updatePhysics(f64 deltaTime)
     dvec3& position = rocketProperties.position;
 
     dvec3 gravityForceVector =
-        normalize(rocketProperties.position - celestialBodyCenter(celestialBodySize)) *
+        normalize(rocketProperties.position - SolarSystemConstants::earthPos) *
         SolarSystemConstants::GConst;
 
     dvec3 sumOfForces{0.0};
@@ -113,7 +115,7 @@ void PhysicsSolver::predictTrajectory(u64 elapsedTime)
     trajectoryPredictionZ.clear();
 
     constexpr u64 predictionLimitMs = MAX_PREDICTION_TIME * 1000ULL;
-    if (elapsedTime >= predictionLimitMs)
+    if (elapsedTime >= predictionLimitMs || calculateAltitude(rocketProperties.position) < 0.0)
         return;
 
     dvec3 currentVelocity = rocketProperties.velocity;
@@ -124,15 +126,13 @@ void PhysicsSolver::predictTrajectory(u64 elapsedTime)
 
     for (u32 index = 0; index < prediction_steps; index++)
     {
-        dvec3 gravityForceVector = normalize(position - celestialBodyCenter(celestialBodySize)) *
-                                   SolarSystemConstants::GConst;
+        dvec3 gravityForceVector =
+            normalize(position - SolarSystemConstants::earthPos) * SolarSystemConstants::GConst;
 
         currentVelocity += gravityForceVector * deltaTime;
         position += currentVelocity * deltaTime;
 
-        f64 altitude = length(position - celestialBodyCenter(celestialBodySize)) -
-                       celestialBodySize + MIN_ALTITUDE;
-        if (altitude < min_altitude)
+        if (calculateAltitude(position) < 0.0)
         {
             break;
         }
@@ -157,7 +157,7 @@ void PhysicsSolver::reset()
     lastPos = rocketProperties.position;
     deltaP = dvec3(0.0);
 
-    altitude = calculateAltitude();
+    altitude = celestialBodyType == planet ? calculateAltitude(rocketProperties.position) : 0.0;
     atmosphereDragForceMagnitude = 0.0;
     calculateAtmosphereGradient();
     calculateAtmosphericDragForce();
@@ -221,7 +221,7 @@ void PhysicsSolver::calculateAtmosphericDragForce()
     {
         dvec3 forceDirection = normalize(rocketProperties.velocity) * -1.0;
         f64 velocityMagnitude = V_ATM_FACTOR * length(rocketProperties.velocity);
-        f64 altitudeMagnitude = 1.0 / (altitude * ALT_ATM_FACTOR);
+        f64 altitudeMagnitude = 1.0 / (std::max(altitude, MIN_DRAG_ALTITUDE_KM) * ALT_ATM_FACTOR);
         if (altitude > DENSE_ATMOSPHERE_BOUNDARY)
         {
             altitudeMagnitude *= 1.0 / altitude;
@@ -238,13 +238,7 @@ void PhysicsSolver::calculateAtmosphericDragForce()
     }
 }
 
-double PhysicsSolver::calculateAltitude()
+double PhysicsSolver::calculateAltitude(const dvec3& position) const
 {
-    if (celestialBodyType == planet)
-    {
-        return length(rocketProperties.position - celestialBodyCenter(celestialBodySize)) -
-               celestialBodySize * 2.0 + MIN_ALTITUDE;
-    }
-
-    return 0.0;
+    return length(position - SolarSystemConstants::earthPos) - celestialBodyRadius;
 }

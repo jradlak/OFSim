@@ -17,7 +17,7 @@ void Planet::init(i32 number, f64 _angle, f64 _dangle, dvec3 _rotation)
     cloudsAndTrees = std::make_unique<CloudsAndTrees>(24, *this->celestialBody, _angle, _dangle);
 
     dvec3 launchpadPos =
-        pointAboveTheSurface(_angle, _dangle, SolarSystemConstants::earthSize - 0.45 + 0.021);
+        pointAboveTheSurface(_angle, _dangle, SolarSystemConstants::rocketLaunchAltitudeKm + 0.021);
 
     launchpad = std::make_unique<GroundObject>("model3d_shader", "assets/models/launchpad2.obj",
                                                launchpadPos, 0.05);
@@ -68,7 +68,8 @@ Moon::Moon(f64 _size, const dvec3 _position)
 
 SolarSystem::SolarSystem()
 {
-    earth = std::make_unique<Planet>(12742, SolarSystemConstants::earthPos);
+    earth = std::make_unique<Planet>(SolarSystemConstants::earthRadiusKm,
+                                     SolarSystemConstants::earthPos);
     moon = std::make_unique<Moon>(1737.0, SolarSystemConstants::moonPos);
     sun = std::make_unique<Sun>(1392700.0, SolarSystemConstants::lightPos);
 }

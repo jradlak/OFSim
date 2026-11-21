@@ -21,6 +21,8 @@ are grouped under `Unreleased`. Release dates were not recorded for historical v
 
 ### Fixed
 
+- Unified Earth rendering, launch-site placement, flight altitude and trajectory
+  prediction around a 6371 km radius.
 - Isolated Linux Python flight programs in another OFSim process, preserving the
   flight API and existing command queue. Added bounded stopping, startup/error
   handling and regression coverage for uncooperative scripts and valid reruns.

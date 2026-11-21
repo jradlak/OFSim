@@ -24,7 +24,7 @@ enum CelestialBodyType
 
 struct CelestialBody
 {
-    CelestialBody(CelestialBodyType _bodyType, std::string shaderName, double _size,
+    CelestialBody(CelestialBodyType _bodyType, std::string shaderName, double _radius,
                   glm::dvec3 _position, bool _textured = false);
 
     void init()
@@ -44,7 +44,7 @@ private:
     std::unique_ptr<ObjectRenderer> objectRenderer;
 
     glm::dvec3 position;
-    double diameter;
+    double radius;
 
     glm::dvec3 objectColor;
 

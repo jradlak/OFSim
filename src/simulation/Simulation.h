@@ -121,7 +121,7 @@ private:
     dvec3 rocketInitialPosition(const f64 theta, const f64 phi)
     {
         return solarSystem->pointAboveEarthSurface(theta, phi,
-                                                   SolarSystemConstants::earthSize - 0.45);
+                                                   SolarSystemConstants::rocketLaunchAltitudeKm);
     }
 
     DiagnosticsData prepareDiagnosticsData();

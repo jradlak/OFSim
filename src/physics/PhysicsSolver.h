@@ -43,7 +43,7 @@ which are essential in 3D physics calculations.
 struct PhysicsSolver
 {
     PhysicsSolver(ofsim_world::RocketPhysicalProperties& _rocketProperties,
-                  ofsim_world::CelestialBodyType _celestialBodyType, f64 _celestialBodySize,
+                  ofsim_world::CelestialBodyType _celestialBodyType, f64 _celestialBodyRadius,
                   i32 _MS_PER_UPDATE);
 
     // change state methods:
@@ -101,7 +101,6 @@ struct PhysicsSolver
 private:
     // constants:
     const f32 orr{0.25}, og{0.55}, ob{0.75}; // earth's atmosphere gradient color oryginal values
-    const f32 min_altitude = -1.0;           // from threre we start to calculate physics
     const f32 max_altitude = 98.0;           // upper bounday of the atmosphere
     const f32 min_mass = 2.0;                // mass of the rocket without the fuel
     const f32 min_thrust = 0.0001;           // thrust magnitude when the engine is off
@@ -117,7 +116,7 @@ private:
     ofsim_world::CelestialBodyType celestialBodyType;
     ofsim_world::RocketPhysicalProperties& rocketProperties;
 
-    f64 celestialBodySize;
+    f64 celestialBodyRadius;
     f64 atmosphereDragForceMagnitude{0.0};
 
     int ms_per_update;
@@ -147,11 +146,6 @@ private:
     // based on the altitude and the rocket's velocity
     void calculateAtmosphericDragForce();
 
-    f64 calculateAltitude();
-
-    dvec3 celestialBodyCenter(f64 bodySize)
-    {
-        return SolarSystemConstants::earthPos;
-    }
+    f64 calculateAltitude(const dvec3& position) const;
 };
 } // namespace ofsim_math_and_physics
