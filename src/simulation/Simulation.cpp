@@ -34,7 +34,7 @@ void Simulation::init()
     camera->position = rocket->properties().position + glm::dvec3(0.0, 0.024, 0.0);
 
     lag = 0;
-    previous = currentTime();
+    simulationClock.reset(currentTime());
     projection = glm::perspective((double)glm::radians(camera->Zoom),
                                   (double)SCR_WIDTH / (double)SCR_HEIGHT, 0.001, 150000000.0);
 }
@@ -154,9 +154,8 @@ void Simulation::resetSimulation()
     initialOrbitalInformation();
     physics->reset();
 
-    runningTime = 0;
     lag = 0;
-    previous = currentTime();
+    simulationClock.reset(currentTime());
     telemetryCollector->clear();
     collectTelemetry();
 
@@ -175,10 +174,6 @@ void Simulation::mainLoop()
     // initialize communication Bus and telemetry collector:
     telemetryCollector = std::make_unique<TelemetryCollector>();
     trajectoryPrediction = std::make_unique<TrajectoryPrediction>();
-
-    // init time variables:
-    startTime = currentTime();
-    runningTime = 0;
 
     f64 radius{0.000000001};
     f64 step{0.000000001};
@@ -222,18 +217,9 @@ void Simulation::mainLoop()
         if (simulationMode == SimulationMode::FINISHED)
             break;
 
-        int factor = gui->getTimeFactor();
-
-        // Always advance the wall-clock baseline, including while stopping/paused.
-        u64 current = currentTime();
-        u64 elapsed = current - previous;
-        previous = current;
-        if (factor > 0 && simulationMode != SimulationMode::STOPPING)
-        {
-            elapsed *= factor;
-            lag += elapsed;
-            runningTime += elapsed;
-        }
+        const int factor = gui->getTimeFactor();
+        const int timeFactor = simulationMode == SimulationMode::STOPPING ? 0 : factor;
+        lag += simulationClock.advance(currentTime(), timeFactor);
 
         // input processing:
         try
@@ -248,7 +234,7 @@ void Simulation::mainLoop()
         }
 
         if (simulationMode != SimulationMode::STOPPING)
-            EventProcessor::getInstance()->applyCommands(*physics, runningTime);
+            EventProcessor::getInstance()->applyCommands(*physics, simulationClock.elapsed());
 
         if (simulationMode == SimulationMode::STANDARD_SIMULATION ||
             simulationMode == SimulationMode::MANUAL_CONTROL ||
@@ -372,7 +358,7 @@ void Simulation::renderHUD()
     else if (simulationMode == SimulationMode::MANUAL_CONTROL ||
              simulationMode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
     {
-        gui->renderSimulationControlWindow(runningTime);
+        gui->renderSimulationControlWindow(simulationClock.elapsed());
 
         auto manualControlData = prepareManualControlData();
         gui->renderManualControlData(manualControlData);
@@ -403,7 +389,7 @@ void Simulation::renderHUD()
     {
         // STANDARD SIMUATION (manual or automatic):
 
-        gui->renderSimulationControlWindow(runningTime);
+        gui->renderSimulationControlWindow(simulationClock.elapsed());
         gui->renderCodeEditor(orbitalProgramSourceCode);
 
         if (simulationMode != SimulationMode::STOPPING)
@@ -701,7 +687,7 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
             simulationMode == SimulationMode::MANUAL_CONTROL)
         {
             camera->manualRotation = true;
-            physics->predictTrajectory(runningTime);
+            physics->predictTrajectory(simulationClock.elapsed());
             trajectoryPrediction->initWithPositions(
                 physics->trajectoryPredictionX, physics->trajectoryPredictionY,
                 physics->trajectoryPredictionZ, telemetryCollector->telemetryHistory);
@@ -769,7 +755,7 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
 u64 Simulation::currentTime()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::system_clock::now().time_since_epoch())
+               std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
@@ -804,13 +790,13 @@ void Simulation::publishProgramTelemetry()
     const auto& properties = rocket->properties();
     EventProcessor::getInstance()->publishTelemetry(
         {properties.position, properties.rotation, properties.velocity, physics->altitude,
-         physics->thrustMagnitude, properties.mass, runningTime});
+         physics->thrustMagnitude, properties.mass, simulationClock.elapsed()});
 }
 
 void Simulation::collectTelemetry()
 {
     TelemetryData data{};
-    data.time = runningTime;
+    data.time = simulationClock.elapsed();
     data.altitude = physics->altitude;
     data.apogee = apogeum;
     data.perigee = perygeum;

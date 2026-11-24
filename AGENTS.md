@@ -22,7 +22,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 Run the application from `build/` so it can locate its assets, shaders and docs.
-Automated tests do not replace checking affected interactions in the GUI.
+Use console regression tests for logic that can be exercised without a window,
+including physics, timing, telemetry data and program execution. Run focused
+GUI checks when changes touch input bindings, UI behavior, window integration
+or OpenGL rendering.
 For documentation or editor configuration changes, use relevant checks instead
 of rebuilding the application.
 

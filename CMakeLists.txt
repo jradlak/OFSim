@@ -212,6 +212,7 @@ add_executable(
 
     "tests/SphereTests.cpp"    
     "tests/PhysicsSolverTests.cpp"
+    "tests/SimulationClockTests.cpp"
     "tests/TelemetryCollectorTests.cpp"
     "tests/MemoryTests.cpp"
     "tests/TranslatorTests.cpp"

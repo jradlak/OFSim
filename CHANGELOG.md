@@ -7,6 +7,9 @@ are grouped under `Unreleased`. Release dates were not recorded for historical v
 
 ### Changed
 
+- Prioritized console regression coverage in the roadmap and scoped GUI checks to
+  affected interactions. Extracted the simulation clock for windowless tests of time
+  scaling, pause, resume and reset.
 - Recorded the preference for small, simple functional changes that reuse existing
   mechanisms before introducing more infrastructure.
 - Updated build instructions to C++20 with X11 fallback and regression-test commands;

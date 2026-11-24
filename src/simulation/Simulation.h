@@ -19,6 +19,7 @@
 #include "../vmachine/VMachine.h"
 #include "ManualControlData.h"
 #include "ProgramRunner.h"
+#include "SimulationClock.h"
 
 namespace ofsim_simulation
 {
@@ -82,13 +83,8 @@ private:
     // telemetry:
     std::unique_ptr<TelemetryCollector> telemetryCollector;
 
-    // frame times:
+    SimulationClock simulationClock;
     u64 lag;
-    u64 previous;
-
-    // simulation time variables:
-    u64 startTime;
-    u64 runningTime;
 
     // orbital orientation variables:
     f64 lastAltitude{0};

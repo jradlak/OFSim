@@ -1,6 +1,6 @@
 # Project status and development roadmap
 
-Updated: 2026-11-21.
+Updated: 2026-11-24.
 
 Status definitions:
 
@@ -159,8 +159,15 @@ precomputed instruction-start validation and code/data separation are not implem
 
 **Status:** Partially complete.
 
+Use console regression tests for behavior that can run without a window. Check
+the affected GUI interactions when changes touch input bindings, UI behavior,
+window integration or OpenGL rendering. For example, test prediction data from
+the console and check how the path is displayed in the GUI when its rendering changes.
+
 Completed:
 
+- [x] Added deterministic [simulation clock tests](../tests/SimulationClockTests.cpp)
+  for scaling, pause, resume and reset with explicit timestamps and no display.
 - [x] Added reference checks for altitude at the surface and at 100 km, finite drag at
   zero altitude, and prediction stopping at the flight surface.
 - [x] Added [regression tests](../tests/ProgramRunnerTests.cpp) for immediate and repeated
@@ -198,6 +205,8 @@ Completed:
 
 Remaining:
 
+- [ ] Add console integration tests for start, Stop/reset, mode changes, worker
+  failures, shutdown and reruns using the extracted lifecycle logic from item 7.
 - [ ] Add physical reference cases and checks for orbital energy, angular momentum,
   time-step sensitivity and prediction agreement.
 - [ ] Complete per-opcode VM execution and operand-boundary coverage for item 4.
@@ -218,8 +227,8 @@ Remaining:
 
 ## 7. Architecture and separation of responsibilities
 
-**Status:** Open. Lower priority than bounded program cancellation and physics correctness;
-the implementation stage has not been scheduled.
+**Status:** Partially complete. The current priority is to move simulation behavior
+that previously required manual GUI checks into console regression tests.
 
 The qualitative architecture assessment is approximately 6/10 for the current project
 scope. Separate physics, rendering, GUI and VM modules, together with the command queue,
@@ -234,27 +243,25 @@ which makes full lifecycle tests depend on the GUI.
 
 [EventProcessor](../src/infrastructure/EventProcessor.h) is a global singleton combining
 UI events, flight commands, telemetry, history and errors. This broad role makes
-dependencies and state ownership harder to follow. Python's unbounded stopping behavior
-is tracked separately in item 1 and should be addressed first.
+dependencies and state ownership harder to follow. The remaining platform work for
+bounded Python cancellation is tracked in item 1.
+
+Completed:
+
+- [x] Extracted the [simulation clock](../src/simulation/SimulationClock.h) from the
+  window loop so the live simulation and console tests use the same elapsed-time
+  logic. The window loop supplies monotonic timestamps.
 
 Remaining:
 
-- [ ] Extract a simulation core that can manage time, physics and telemetry without
-  creating a window or an OpenGL context; connect the GUI and renderer through explicit
-  inputs and outputs.
-- [ ] Separate flight-program lifecycle coordination from `Simulation`, building on
-  `ProgramRunner` and the process boundary introduced by item 1.
-- [ ] Make mode transitions and their preconditions explicit, keeping Stop, reset,
-  error handling and shutdown consistent across modes.
+- [ ] Extract Stop/reset, mode transitions and shutdown from `Simulation` in a
+  small stage, reusing `ProgramRunner`. Verify that reset and shutdown wait for
+  worker collection and that a program can rerun after a failure.
+- [ ] Continue extracting a simulation core that can coordinate physics and telemetry
+  without a window or OpenGL context, using console scenarios from item 5 to guide
+  each extraction.
 - [ ] Narrow the communication interfaces and pass dependencies explicitly, separating
   UI events/errors from worker command and telemetry exchange with clear state ownership.
-- [ ] Add tests of the extracted core for start, pause, failure, Stop, reset and reruns,
-  retaining GUI checks for the affected interactions.
-
-Prefer small extractions alongside item 1 or 3 when they directly support those fixes.
-Schedule broader restructuring after bounded cancellation and baseline physics correctness
-have been verified. Use item 5 regression coverage and item 6 automated checks to protect
-larger changes; splitting source files alone does not address the responsibility overlap.
 
 ## Completed tooling and documentation work
 
@@ -267,13 +274,11 @@ larger changes; splitting source files alone does not address the responsibility
 
 ## Next task
 
-The minimal Linux stage of item 1 is implemented and verified. Review that scope
-before deciding whether to extend process isolation to other supported platforms;
-item 1 remains partially complete until that work is verified.
+Continue items 7 and 5 by extracting lifecycle transitions and covering Stop/reset,
+mode changes, error recovery, shutdown and reruns from the console. Keep each
+extraction tied to a scenario that otherwise needs a manual GUI check.
 
-Continue item 3 by checking ground contact during each physics step, then verify
-inverse-square gravity against orbital reference cases from item 5. Item 6 can proceed
-as separate maintenance work.
-
-Keep item 7 as later architecture work, with its exact stage still to be decided.
-Extract responsibilities incrementally when required by the higher-priority fixes.
+Resume item 3 by checking ground contact during each physics step and adding
+regression coverage, then verify inverse-square gravity against the orbital
+reference cases from item 5. The remaining platform work in item 1 and build
+automation in item 6 can proceed separately.
