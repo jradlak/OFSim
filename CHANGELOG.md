@@ -26,6 +26,8 @@ are grouped under `Unreleased`. Release dates were not recorded for historical v
 
 ### Fixed
 
+- Resolved ground contact on each physics step so the rocket stops at the surface,
+  reports its current altitude and can lift off again after time spent on the ground.
 - Unified Earth rendering, launch-site placement, flight altitude and trajectory
   prediction around a 6371 km radius.
 - Isolated Linux Python flight programs in another OFSim process, preserving the

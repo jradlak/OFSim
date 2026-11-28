@@ -69,14 +69,17 @@ Completed:
 ## 3. Physics and trajectory prediction
 
 **Status:** Partially complete. [PhysicsSolver](../src/physics/PhysicsSolver.cpp) uses constant
-radial gravity and fuel consumption without a time factor. Altitude is calculated
-outside the integration loop. Prediction currently models gravity-only coasting.
+radial gravity and fuel consumption without a time factor. Prediction currently models
+gravity-only coasting.
 
 Completed:
 
 - [x] Unified the Earth radius at 6371 km across rendering, launch-site placement, flight
   altitude and trajectory prediction. Verified the rocket on the platform at startup and
   after Stop/reset in the GUI, with a reported launch altitude of 0.05 km.
+- [x] Recalculated altitude after every physics step. Ground contact places the rocket
+  on the surface and clears its velocity before displacement and drag are updated.
+  Time on the ground is consumed normally and the rocket can lift off again.
 - [x] Initialized the engine as off on construction and reset, with consistent thrust
   magnitude, direction-vector magnitude and rocket telemetry.
 - [x] Initialized the displacement baseline and cleared displacement when resetting or
@@ -101,7 +104,6 @@ Remaining:
 - [ ] Define physical limits for finite thrust and rotation commands, preserve the dry
   mass when fuel is exhausted and handle non-finite solver results. Finite input alone
   does not prevent negative mass or infinite velocity at extreme thrust values.
-- [ ] Recalculate altitude and check ground contact during each physics step.
 - [ ] Use the same gravity model in simulation and prediction and define
   whether prediction represents coasting or powered flight.
 - [ ] Review integration accuracy and atmospheric drag.
@@ -172,6 +174,8 @@ Completed:
   start, Stop/reset, control-mode changes, worker failures, shutdown and reruns.
 - [x] Added reference checks for altitude at the surface and at 100 km, finite drag at
   zero altitude, and prediction stopping at the flight surface.
+- [x] Verified ground contact in single and batched steps, altitude agreement with
+  position, and liftoff after time spent on the surface.
 - [x] Added [regression tests](../tests/ProgramRunnerTests.cpp) for immediate and repeated
   stopping, worker cleanup, execution errors, VM memory preservation and Python reruns.
 - [x] Added [communication tests](../tests/EventProcessorTests.cpp) for deferred and ordered
@@ -275,7 +279,7 @@ Remaining:
 
 ## Next task
 
-Resume item 3 by checking ground contact during each physics step and adding
-regression coverage, then verify inverse-square gravity against the orbital
-reference cases from item 5. The remaining platform work in item 1 and build
-automation in item 6 can proceed separately.
+Define the units and gravitational parameter for item 3, then implement a shared
+inverse-square gravity model for flight and prediction and verify it against the
+orbital reference cases from item 5. The remaining platform work in item 1 and
+build automation in item 6 can proceed separately.

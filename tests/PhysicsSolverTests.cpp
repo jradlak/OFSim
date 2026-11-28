@@ -67,14 +67,77 @@ TEST(PhysicsSolverTests, FirstStepWithoutThrustCommandIsCoasting)
     EXPECT_NEAR(length(physics.thrustVector), physics.thrustMagnitude, 1e-12);
     EXPECT_EQ(physics.deltaP, dvec3(0.0));
 
-    // More than one interval is required to actually enter the integration loop.
     EXPECT_EQ(physics.calculateForces(13), 1);
     EXPECT_DOUBLE_EQ(properties.mass, rocket_initial_mass);
     EXPECT_DOUBLE_EQ(properties.velocity.x, 0.0);
     EXPECT_DOUBLE_EQ(properties.velocity.z, 0.0);
     EXPECT_NEAR(properties.velocity.y, SolarSystemConstants::GConst * (12 / 1000.0f), 1e-12);
     EXPECT_LT(properties.position.y, initialPosition.y);
+    EXPECT_DOUBLE_EQ(physics.altitude, properties.position.y - SolarSystemConstants::earthRadiusKm);
     EXPECT_EQ(physics.deltaP, properties.position - initialPosition);
+}
+
+TEST(PhysicsSolverTests, GroundContactWithinABatchStopsAtTheSurface)
+{
+    const auto radius = SolarSystemConstants::earthRadiusKm;
+    const dvec3 up = normalize(dvec3(1.0, -2.0, 1.0));
+    auto properties = initialProperties();
+    properties.position = SolarSystemConstants::earthPos + up * (radius + 0.05);
+    properties.velocity = -up + dvec3(0.1, 0.0, -0.1);
+    auto splitProperties = properties;
+    PhysicsSolver physics(properties, planet, radius, 12);
+    PhysicsSolver splitPhysics(splitProperties, planet, radius, 12);
+
+    EXPECT_EQ(physics.calculateForces(121), 1u);
+    EXPECT_NEAR(length(properties.position - SolarSystemConstants::earthPos), radius, 1e-9);
+    EXPECT_DOUBLE_EQ(physics.altitude, 0.0);
+    EXPECT_EQ(properties.velocity, dvec3(0.0));
+    EXPECT_DOUBLE_EQ(physics.getAtmosphereDragForceMagnitude(), 0.0);
+
+    u64 remainder = 1;
+    for (int step = 0; step < 10; ++step)
+    {
+        const auto previous = splitProperties.position;
+        remainder = splitPhysics.calculateForces(remainder + 12);
+        EXPECT_NEAR(splitPhysics.altitude,
+                    length(splitProperties.position - SolarSystemConstants::earthPos) - radius,
+                    1e-9);
+        EXPECT_EQ(splitPhysics.deltaP, splitProperties.position - previous);
+    }
+    EXPECT_EQ(remainder, 1u);
+    EXPECT_EQ(splitProperties.position, properties.position);
+    EXPECT_EQ(splitProperties.velocity, properties.velocity);
+}
+
+TEST(PhysicsSolverTests, TimeSpentOnTheSurfaceDoesNotAccumulateBeforeLiftoff)
+{
+    const auto radius = SolarSystemConstants::earthRadiusKm;
+    auto properties = initialProperties();
+    const auto surface = SolarSystemConstants::earthPos + dvec3(0.0, radius, 0.0);
+    properties.position = surface + dvec3(0.0, 0.001, 0.0);
+    properties.velocity = dvec3(0.0, -0.25, 0.0);
+    PhysicsSolver physics(properties, planet, radius, 12);
+    physics.establishInitialOrientation(properties.position, 0.0, 0.0);
+
+    auto remainder = physics.calculateForces(12);
+    EXPECT_EQ(remainder, 0u);
+    EXPECT_NEAR(length(properties.position - surface), 0.0, 1e-9);
+    EXPECT_DOUBLE_EQ(physics.altitude, 0.0);
+    EXPECT_EQ(properties.velocity, dvec3(0.0));
+
+    remainder = physics.calculateForces(remainder + 6000);
+    EXPECT_EQ(remainder, 0u);
+    EXPECT_NEAR(length(properties.position - surface), 0.0, 1e-9);
+    EXPECT_EQ(properties.velocity, dvec3(0.0));
+    EXPECT_EQ(physics.deltaP, dvec3(0.0));
+    EXPECT_DOUBLE_EQ(physics.altitude, 0.0);
+
+    physics.updateThrustMagnitude(0.24);
+    EXPECT_EQ(physics.calculateForces(remainder + 12), 0u);
+    EXPECT_GT(properties.velocity.y, 0.0);
+    EXPECT_GT(physics.altitude, 0.0);
+    EXPECT_DOUBLE_EQ(physics.altitude, properties.position.y - surface.y);
+    EXPECT_NEAR(physics.altitude, properties.velocity.y * 0.012, 1e-12);
 }
 
 TEST(PhysicsSolverTests, ResetAfterPoweredFlightRestoresInitialEngineStateAndDisplacement)
