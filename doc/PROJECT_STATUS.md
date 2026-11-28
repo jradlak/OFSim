@@ -1,6 +1,6 @@
 # Project status and development roadmap
 
-Updated: 2026-11-24.
+Updated: 2026-11-28.
 
 Status definitions:
 
@@ -168,6 +168,8 @@ Completed:
 
 - [x] Added deterministic [simulation clock tests](../tests/SimulationClockTests.cpp)
   for scaling, pause, resume and reset with explicit timestamps and no display.
+- [x] Added [console lifecycle tests](../tests/SimulationLifecycleTests.cpp) for
+  start, Stop/reset, control-mode changes, worker failures, shutdown and reruns.
 - [x] Added reference checks for altitude at the surface and at 100 km, finite drag at
   zero altitude, and prediction stopping at the flight surface.
 - [x] Added [regression tests](../tests/ProgramRunnerTests.cpp) for immediate and repeated
@@ -205,8 +207,6 @@ Completed:
 
 Remaining:
 
-- [ ] Add console integration tests for start, Stop/reset, mode changes, worker
-  failures, shutdown and reruns using the extracted lifecycle logic from item 7.
 - [ ] Add physical reference cases and checks for orbital energy, angular momentum,
   time-step sensitivity and prediction agreement.
 - [ ] Complete per-opcode VM execution and operand-boundary coverage for item 4.
@@ -227,8 +227,8 @@ Remaining:
 
 ## 7. Architecture and separation of responsibilities
 
-**Status:** Partially complete. The current priority is to move simulation behavior
-that previously required manual GUI checks into console regression tests.
+**Status:** Partially complete. Timing and flight-program lifecycle transitions are
+testable without a window. Physics and telemetry coordination remains in the window loop.
 
 The qualitative architecture assessment is approximately 6/10 for the current project
 scope. Separate physics, rendering, GUI and VM modules, together with the command queue,
@@ -251,12 +251,13 @@ Completed:
 - [x] Extracted the [simulation clock](../src/simulation/SimulationClock.h) from the
   window loop so the live simulation and console tests use the same elapsed-time
   logic. The window loop supplies monotonic timestamps.
+- [x] Extracted [flight-program lifecycle transitions](../src/simulation/SimulationLifecycle.cpp)
+  from the window loop, reusing `ProgramRunner`. Console tests verify that Stop
+  rejects old commands, reset and shutdown wait for worker collection, shutdown
+  takes precedence over a pending reset and a program can rerun after a failure.
 
 Remaining:
 
-- [ ] Extract Stop/reset, mode transitions and shutdown from `Simulation` in a
-  small stage, reusing `ProgramRunner`. Verify that reset and shutdown wait for
-  worker collection and that a program can rerun after a failure.
 - [ ] Continue extracting a simulation core that can coordinate physics and telemetry
   without a window or OpenGL context, using console scenarios from item 5 to guide
   each extraction.
@@ -273,10 +274,6 @@ Remaining:
 - [x] Structured [CHANGELOG.md](../CHANGELOG.md) by version and change type.
 
 ## Next task
-
-Continue items 7 and 5 by extracting lifecycle transitions and covering Stop/reset,
-mode changes, error recovery, shutdown and reruns from the console. Keep each
-extraction tied to a scenario that otherwise needs a manual GUI check.
 
 Resume item 3 by checking ground contact during each physics step and adding
 regression coverage, then verify inverse-square gravity against the orbital

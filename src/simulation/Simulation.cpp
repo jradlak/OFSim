@@ -7,7 +7,7 @@ using namespace ofsim_world;
 using namespace ofsim_math_and_physics;
 using namespace ofsim_simulation;
 
-Simulation::Simulation()
+Simulation::Simulation() : lifecycle(*EventProcessor::getInstance())
 {
     //
     camera = std::make_unique<ofsim_renderer::Camera>(glm::vec3(-100.0, -160.0, 1000.0));
@@ -66,32 +66,21 @@ void Simulation::start()
 
 void Simulation::stop()
 {
-    auto mode = simulationMode;
-    if (mode == SimulationMode::TRAJECTORY_PREDICTION || mode == SimulationMode::PRESENTATION_MODE)
-        mode = returnMode;
-    const bool manual = mode == SimulationMode::MANUAL_CONTROL ||
-                        mode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL;
-    requestStop(manual ? SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL
-                       : SimulationMode::WAITING_FOR_BEGIN);
+    if (lifecycle.stop())
+        gui->setSimulationStopping(true);
 }
 
-void Simulation::requestStop(SimulationMode nextMode)
+void Simulation::requestClose()
 {
-    if (simulationMode == SimulationMode::STOPPING || simulationMode == SimulationMode::FINISHED)
-        return;
-
-    modeAfterStop = nextMode;
-    simulationMode = SimulationMode::STOPPING;
-    gui->setSimulationStopping(true);
-    EventProcessor::getInstance()->endCommandRun();
-    programRunner.requestStop();
+    if (lifecycle.close())
+        gui->setSimulationStopping(true);
 }
 
 void Simulation::updateProgramExecution()
 {
-    if (programRunner.poll())
+    const auto onProgramCollected = [this](std::exception_ptr error)
     {
-        if (auto error = programRunner.error())
+        if (error)
         {
             std::string message = "Unknown flight program error";
             try
@@ -108,32 +97,27 @@ void Simulation::updateProgramExecution()
 
             EventProcessor::getInstance()->publishPythonError(
                 {true, "Flight program error", message});
-            stop();
+            gui->setSimulationStopping(true);
         }
 
         // poll() joined the worker, so its machine can now be destroyed.
         pythonMachine.reset();
         vmachine.reset();
-    }
+    };
 
-    if (simulationMode != SimulationMode::STOPPING || programRunner.active())
-        return;
-
-    pythonMachine.reset();
-    vmachine.reset();
-
-    if (closeRequested)
+    const auto onStopped = [this](SimulationMode nextMode)
     {
-        simulationMode = SimulationMode::FINISHED;
-        return;
-    }
+        pythonMachine.reset();
+        vmachine.reset();
+        if (nextMode == SimulationMode::FINISHED)
+            return;
 
-    resetSimulation();
-    simulationMode = modeAfterStop;
-    returnMode = modeAfterStop;
-    camera->manualRotation = false;
-    camera->automaticRotation = true;
-    gui->setSimulationStopping(false);
+        resetSimulation();
+        camera->manualRotation = false;
+        camera->automaticRotation = true;
+        gui->setSimulationStopping(false);
+    };
+    lifecycle.update(onProgramCollected, onStopped);
 }
 
 void Simulation::resetSimulation()
@@ -203,22 +187,21 @@ void Simulation::mainLoop()
     if (initializationProcess)
         return;
 
-    while (simulationMode != SimulationMode::FINISHED)
+    while (lifecycle.mode() != SimulationMode::FINISHED)
     {
         if (mainWindow->shouldClose())
         {
             // Keep servicing the window until its program has released world objects.
             glfwSetWindowShouldClose(mainWindow->getWindow(), false);
-            closeRequested = true;
-            stop();
+            requestClose();
         }
 
         updateProgramExecution();
-        if (simulationMode == SimulationMode::FINISHED)
+        if (lifecycle.mode() == SimulationMode::FINISHED)
             break;
 
         const int factor = gui->getTimeFactor();
-        const int timeFactor = simulationMode == SimulationMode::STOPPING ? 0 : factor;
+        const int timeFactor = lifecycle.mode() == SimulationMode::STOPPING ? 0 : factor;
         lag += simulationClock.advance(currentTime(), timeFactor);
 
         // input processing:
@@ -233,12 +216,12 @@ void Simulation::mainLoop()
             stop();
         }
 
-        if (simulationMode != SimulationMode::STOPPING)
+        if (lifecycle.mode() != SimulationMode::STOPPING)
             EventProcessor::getInstance()->applyCommands(*physics, simulationClock.elapsed());
 
-        if (simulationMode == SimulationMode::STANDARD_SIMULATION ||
-            simulationMode == SimulationMode::MANUAL_CONTROL ||
-            simulationMode == SimulationMode::TRAJECTORY_PREDICTION)
+        if (lifecycle.mode() == SimulationMode::STANDARD_SIMULATION ||
+            lifecycle.mode() == SimulationMode::MANUAL_CONTROL ||
+            lifecycle.mode() == SimulationMode::TRAJECTORY_PREDICTION)
         {
             lag = physics->calculateForces(lag);
         }
@@ -251,17 +234,17 @@ void Simulation::mainLoop()
         gui->newFrame();
 
         // camera/view transformation:
-        if (simulationMode == SimulationMode::STANDARD_SIMULATION ||
-            simulationMode == SimulationMode::WAITING_FOR_BEGIN ||
-            simulationMode == SimulationMode::MANUAL_CONTROL ||
-            simulationMode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
+        if (lifecycle.mode() == SimulationMode::STANDARD_SIMULATION ||
+            lifecycle.mode() == SimulationMode::WAITING_FOR_BEGIN ||
+            lifecycle.mode() == SimulationMode::MANUAL_CONTROL ||
+            lifecycle.mode() == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
         {
             camera->updateAutomaticRotationPosition(rocket->properties().position);
             camera->processCameraRotation(3.0, 0);
         }
         else
         {
-            if (simulationMode == SimulationMode::PRESENTATION_MODE)
+            if (lifecycle.mode() == SimulationMode::PRESENTATION_MODE)
             {
                 camera->automaticRotation = true;
                 toTheMoon = SolarSystemConstants::moonPos - rocket->properties().position;
@@ -290,8 +273,8 @@ void Simulation::mainLoop()
             projection, view, SolarSystemConstants::lightPos, physics->getThrustDirection(),
             vec3(0.55f), dvec3(1.0));
 
-        if (simulationMode == SimulationMode::MANUAL_CONTROL ||
-            simulationMode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
+        if (lifecycle.mode() == SimulationMode::MANUAL_CONTROL ||
+            lifecycle.mode() == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
         {
             const dvec3& thrustDirection = physics->getThrustDirection();
             const dvec3& velocityDirection = rocket->properties().velocity;
@@ -303,12 +286,12 @@ void Simulation::mainLoop()
                 physics->thrustMagnitude, thrustDirection);
         }
 
-        if (simulationMode == SimulationMode::TRAJECTORY_PREDICTION ||
-            simulationMode == SimulationMode::PRESENTATION_MODE)
+        if (lifecycle.mode() == SimulationMode::TRAJECTORY_PREDICTION ||
+            lifecycle.mode() == SimulationMode::PRESENTATION_MODE)
         {
             trajectoryPrediction->render(projection, view, SolarSystemConstants::lightPos);
 
-            if (simulationMode == SimulationMode::PRESENTATION_MODE)
+            if (lifecycle.mode() == SimulationMode::PRESENTATION_MODE)
             {
                 double distance = glm::length(camera->position - rocket->properties().position);
                 gui->renderPresentationModeInfo(distance);
@@ -316,12 +299,12 @@ void Simulation::mainLoop()
         }
 
         if (physics->altitude > SKYBOX_RENDERING_BOUNDARY ||
-            simulationMode == SimulationMode::TRAJECTORY_PREDICTION)
+            lifecycle.mode() == SimulationMode::TRAJECTORY_PREDICTION)
         {
             skyboxRenderer->render(projection, view, camera.get());
         }
 
-        if (simulationMode == SimulationMode::DIAGNOSTICS_MODE)
+        if (lifecycle.mode() == SimulationMode::DIAGNOSTICS_MODE)
         {
             skyboxRenderer->render(projection, view, camera.get());
         }
@@ -350,13 +333,13 @@ void Simulation::renderHUD()
     gui->renderFileSaveAsDialog();
     gui->renderFileOpenDialog();
 
-    if (simulationMode == SimulationMode::DIAGNOSTICS_MODE)
+    if (lifecycle.mode() == SimulationMode::DIAGNOSTICS_MODE)
     {
         auto diagnostics = prepareDiagnosticsData();
         gui->renderDiagnostics(diagnostics);
     }
-    else if (simulationMode == SimulationMode::MANUAL_CONTROL ||
-             simulationMode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
+    else if (lifecycle.mode() == SimulationMode::MANUAL_CONTROL ||
+             lifecycle.mode() == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
     {
         gui->renderSimulationControlWindow(simulationClock.elapsed());
 
@@ -374,7 +357,7 @@ void Simulation::renderHUD()
         renderTelemetry(gui.get(), rocket.get(), physics->altitude, apogeum, perygeum,
                         physics->getAtmosphereDragForceMagnitude());
     }
-    else if (simulationMode == SimulationMode::TRAJECTORY_PREDICTION)
+    else if (lifecycle.mode() == SimulationMode::TRAJECTORY_PREDICTION)
     {
         gui->plotTelemetry(
             telemetryCollector->velocityHistory, telemetryCollector->maxVelocity,
@@ -392,7 +375,7 @@ void Simulation::renderHUD()
         gui->renderSimulationControlWindow(simulationClock.elapsed());
         gui->renderCodeEditor(orbitalProgramSourceCode);
 
-        if (simulationMode != SimulationMode::STOPPING)
+        if (lifecycle.mode() != SimulationMode::STOPPING)
         {
             gui->renderCommandHistory(
                 ofsim_events::EventProcessor::getInstance()->getCommandHistory());
@@ -459,12 +442,11 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
     // Lifecycle events must also work when the source editor has focus.
     if (event.action == StateEvent::FILE_EXIT)
     {
-        closeRequested = true;
-        stop();
+        requestClose();
         return;
     }
 
-    if (simulationMode == SimulationMode::STOPPING)
+    if (lifecycle.mode() == SimulationMode::STOPPING)
         return;
 
     if (event.action == StateEvent::PYTHON_PROGRAM_EXECUTION_STOP ||
@@ -491,7 +473,7 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
 
     if (event.action == StateEvent::START_SIMULATION)
     {
-        if (simulationMode == SimulationMode::WAITING_FOR_BEGIN && !programRunner.active())
+        if (lifecycle.canStartProgram())
         {
             if (this->orbitalProgramSourceCode.empty())
             {
@@ -508,7 +490,7 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
                 if (this->orbitalProgramName.find(".py") != std::string::npos)
                 {
                     pythonMachine = std::make_unique<ofsim_python_integration::PythonMachine>();
-                    programRunner.start(
+                    lifecycle.startProgram(
                         [this, source = orbitalProgramSourceCode, runId = commandRun]
                         { pythonMachine->runPythonOrbitalProgram(source, runId); },
                         [this] { pythonMachine->terminateProgram(); });
@@ -518,8 +500,8 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
                     vmachine = std::make_unique<ofsim_vm::VMachine>(*EventProcessor::getInstance(),
                                                                     commandRun);
                     vmachine->translateSourceCode(this->orbitalProgramSourceCode);
-                    programRunner.start([this] { vmachine->start(); },
-                                        [this] { vmachine->stop(); });
+                    lifecycle.startProgram([this] { vmachine->start(); },
+                                           [this] { vmachine->stop(); });
                 }
                 else
                 {
@@ -527,8 +509,6 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
                     gui->setSimulationStopping(false);
                     return;
                 }
-
-                simulationMode = SimulationMode::STANDARD_SIMULATION;
             }
             catch (const std::exception& error)
             {
@@ -544,9 +524,9 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
             }
         }
 
-        if (simulationMode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
+        if (lifecycle.mode() == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL)
         {
-            simulationMode = SimulationMode::MANUAL_CONTROL;
+            lifecycle.setMode(SimulationMode::MANUAL_CONTROL);
             std::cout << "MANUAL CONTROL MODE!!! \n";
         }
     }
@@ -620,11 +600,11 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
 
     if (event.action == StateEvent::CHANGE_MODE_TO_FROM_DIAGNOSTICS) // o
     {
-        if (simulationMode == SimulationMode::WAITING_FOR_BEGIN)
+        if (lifecycle.mode() == SimulationMode::WAITING_FOR_BEGIN)
         {
             // entering diagnostics mode!
             std::cout << "Diagnostics_mode! \n" << std::flush;
-            simulationMode = SimulationMode::DIAGNOSTICS_MODE;
+            lifecycle.setMode(SimulationMode::DIAGNOSTICS_MODE);
 
             physics->establishInitialOrientation(rocketInitialPosition(theta, phi), theta, phi);
             RocketPhysicalProperties& rocketProperties = rocket->properties();
@@ -632,7 +612,7 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
             camera->updatePosition(solarSystem->pointAboveEarthSurface(phi, theta - 20, 14421.0));
             camera->automaticRotation = false;
         }
-        else if (simulationMode == SimulationMode::DIAGNOSTICS_MODE)
+        else if (lifecycle.mode() == SimulationMode::DIAGNOSTICS_MODE)
         {
             std::cout << "Waiting for begin mode! \n" << std::flush;
             stop(); // reseting the rocket, physics and vm states;
@@ -642,7 +622,7 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
         }
     }
 
-    if (simulationMode == SimulationMode::DIAGNOSTICS_MODE)
+    if (lifecycle.mode() == SimulationMode::DIAGNOSTICS_MODE)
     {
         switch (event.action)
         {
@@ -683,8 +663,8 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
 
         // change to presention or prediction mode is possible only when simulation is not waiting
         // for begin:
-        if (simulationMode == SimulationMode::STANDARD_SIMULATION ||
-            simulationMode == SimulationMode::MANUAL_CONTROL)
+        if (lifecycle.mode() == SimulationMode::STANDARD_SIMULATION ||
+            lifecycle.mode() == SimulationMode::MANUAL_CONTROL)
         {
             camera->manualRotation = true;
             physics->predictTrajectory(simulationClock.elapsed());
@@ -694,56 +674,48 @@ void Simulation::userInteractionLogic(dvec3& toTheMoon, f64& radius, f64& step)
 
             if (event.action == StateEvent::CHANGE_MODE_TO_FROM_PREDICTION) // m
             {
-                if (simulationMode != SimulationMode::TRAJECTORY_PREDICTION)
+                if (lifecycle.mode() != SimulationMode::TRAJECTORY_PREDICTION)
                 {
                     camera->rotationAngle = initialRotationAngle;
                     const dvec3& pos = prediction_camera_init_pos;
                     camera->updatePosition(
                         solarSystem->pointAboveEarthSurface(pos[0], pos[1], pos[2]));
                     camera->updateManualRotationPosition(0.1, 0, 0.02);
-                    returnMode = simulationMode;
-                    simulationMode = SimulationMode::TRAJECTORY_PREDICTION;
+                    lifecycle.enterView(SimulationMode::TRAJECTORY_PREDICTION);
                 }
                 else
                 {
-                    simulationMode = returnMode;
+                    lifecycle.leaveView();
                 }
             }
 
             if (event.action == StateEvent::CHANGE_MODE_TO_FORM_PRESENTATION) // k
             {
-                if (simulationMode != SimulationMode::PRESENTATION_MODE)
+                if (lifecycle.mode() != SimulationMode::PRESENTATION_MODE)
                 {
                     toTheMoon = rocket->properties().position - SolarSystemConstants::moonPos;
                     radius = 0.000000001;
                     step = 0.000000001;
-                    returnMode = simulationMode;
-                    simulationMode = SimulationMode::PRESENTATION_MODE;
+                    lifecycle.enterView(SimulationMode::PRESENTATION_MODE);
                 }
                 else
                 {
-                    simulationMode = returnMode;
+                    lifecycle.leaveView();
                     gui->restoreWindows();
                 }
             }
         }
         else
         {
-            simulationMode = returnMode;
+            lifecycle.leaveView();
             camera->manualRotation = false;
         }
     }
 
     if (event.action == StateEvent::CHANGE_MODE_TO_FROM_MANUAL_CONTROL) // r
     {
-        auto mode = simulationMode;
-        if (mode == SimulationMode::TRAJECTORY_PREDICTION ||
-            mode == SimulationMode::PRESENTATION_MODE)
-            mode = returnMode;
-        const bool manual = mode == SimulationMode::MANUAL_CONTROL ||
-                            mode == SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL;
-        requestStop(manual ? SimulationMode::WAITING_FOR_BEGIN
-                           : SimulationMode::WAITING_FOR_BEGIN_MANUAL_CONTROL);
+        if (lifecycle.switchControlMode())
+            gui->setSimulationStopping(true);
     }
 
     if (event.action == StateEvent::SHOW_DIAGNOSTICS_IN_SIMULATION)

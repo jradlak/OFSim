@@ -18,25 +18,12 @@
 #include "../python_integration/PythonMachine.h"
 #include "../vmachine/VMachine.h"
 #include "ManualControlData.h"
-#include "ProgramRunner.h"
 #include "SimulationClock.h"
+#include "SimulationLifecycle.h"
 
 namespace ofsim_simulation
 {
 using namespace ofsim_events;
-
-enum class SimulationMode
-{
-    WAITING_FOR_BEGIN,
-    WAITING_FOR_BEGIN_MANUAL_CONTROL,
-    STANDARD_SIMULATION,
-    MANUAL_CONTROL,
-    TRAJECTORY_PREDICTION,
-    PRESENTATION_MODE,
-    DIAGNOSTICS_MODE,
-    STOPPING,
-    FINISHED
-};
 
 struct Simulation
 {
@@ -101,15 +88,9 @@ private:
 
     // VM integration:
     std::unique_ptr<ofsim_vm::VMachine> vmachine{nullptr};
-    // Declared after the machines so they outlive its destructor.
-    ProgramRunner programRunner;
+    // Declared after the machines so they outlive the program runner.
+    SimulationLifecycle lifecycle;
     u64 commandRun{0};
-
-    bool closeRequested{false};
-    SimulationMode modeAfterStop{SimulationMode::WAITING_FOR_BEGIN};
-
-    SimulationMode simulationMode{SimulationMode::WAITING_FOR_BEGIN};
-    SimulationMode returnMode{SimulationMode::WAITING_FOR_BEGIN};
 
     std::string orbitalProgramSourceCode{""};
     std::string orbitalProgramName{""};
@@ -136,7 +117,7 @@ private:
     void initWindowContext();
     void mainLoop();
 
-    void requestStop(SimulationMode nextMode);
+    void requestClose();
     void updateProgramExecution();
     void resetSimulation();
 

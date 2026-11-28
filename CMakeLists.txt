@@ -104,6 +104,7 @@ set (OFSim_vmachine_src
 
 set (OFSim_simulation_src
     src/simulation/Simulation.cpp
+    src/simulation/SimulationLifecycle.cpp
     src/simulation/TelemetryCollector.cpp
 )
 
@@ -207,12 +208,14 @@ add_executable(
     
   ${OFSim_src}
   ${OFSim_vmachine_src}
+  src/simulation/SimulationLifecycle.cpp
   src/simulation/TelemetryCollector.cpp
   src/gui/i18n.cpp
 
     "tests/SphereTests.cpp"    
     "tests/PhysicsSolverTests.cpp"
     "tests/SimulationClockTests.cpp"
+    "tests/SimulationLifecycleTests.cpp"
     "tests/TelemetryCollectorTests.cpp"
     "tests/MemoryTests.cpp"
     "tests/TranslatorTests.cpp"

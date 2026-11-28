@@ -7,6 +7,8 @@ are grouped under `Unreleased`. Release dates were not recorded for historical v
 
 ### Changed
 
+- Extracted flight-program lifecycle transitions from the window loop and added
+  console regression tests for stopping, reset, control-mode changes, shutdown and reruns.
 - Prioritized console regression coverage in the roadmap and scoped GUI checks to
   affected interactions. Extracted the simulation clock for windowless tests of time
   scaling, pause, resume and reset.
